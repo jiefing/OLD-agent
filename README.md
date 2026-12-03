@@ -2,7 +2,16 @@
 
 [中文](#中文说明) | [English](#english)
 
-![OLD agent Screenshot](docs/screenshot.png)
+![OLD agent 主界面（纯白主题 / 代码与 Markdown）](docs/screenshot-main.png)
+
+<details>
+<summary>查看更多截图 / More Screenshots（淡黄复古背景与数学公式、Win98 设置窗口）</summary>
+
+![淡黄复古背景与数学公式渲染](docs/screenshot-math.png)
+
+![Win98 属性页设置窗口（网络代理与外观）](docs/screenshot-settings.png)
+
+</details>
 
 ---
 
