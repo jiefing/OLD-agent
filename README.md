@@ -22,6 +22,11 @@
 
 > **语言提示**：当前软件界面仅支持**中文**，英文界面将在后续版本中逐步完善。
 
+### 贡献者 (Contributors)
+- **[@jiefing](https://github.com/jiefing)**：项目设计与整体规划、工作安排与协调、BUG 测试、交互体验与视觉优化建议。
+- **ChatGPT 6 Astra**：搭建后端 Agent 核心（Node.js / TypeScript + Pi SDK 基础框架）。
+- **Antigravity (Google DeepMind)**：纯原生 Rust Windows 98 桌面端重构、90 年代像素风图标与 Win98 控件体系、网络代理分流、Markdown / LaTeX 渲染、原生右键菜单与反色选区、便携打包与发布。
+
 ### 灵感与致谢
 - **核心引擎**：本项目以 **[Pi](https://github.com/earendil-works/pi)**（`@earendil-works/pi-coding-agent` / `@earendil-works/pi-ai`）为核心引擎构建，感谢 Pi 项目及其作者提供的强大开源 Agent 框架。
 - **创意灵感**：项目灵感来源于哔哩哔哩视频 **[BV1kbW76SE4S](https://www.bilibili.com/video/BV1kbW76SE4S)**。
@@ -72,6 +77,11 @@ npm run package
 Its UI is built with **pure native Rust (`eframe`/`egui`)** — zero Electron, Chromium, or WebView2 — paired with a Node.js / TypeScript agent core (Pi Coding Agent SDK + MCP SDK).
 
 > **Language Notice**: The application UI is currently **Chinese-only**. English UI localization is planned for a future release.
+
+### Contributors
+- **[@jiefing](https://github.com/jiefing)**: Project creator, overall design & roadmap planning, coordination, QA/bug testing, and UX/UI refinement feedback.
+- **ChatGPT 6 Astra**: Built the initial Agent core backend (Node.js / TypeScript + Pi SDK foundation).
+- **Antigravity (Google DeepMind)**: Pure native Rust Windows 98 UI architecture, 90s pixel-art icon & Win98 controls, proxy routing, Markdown/LaTeX rendering, native context menu & inverted text selection, portable packaging, and release automation.
 
 ### Inspiration & Credits
 - **Core Engine**: Built on **[Pi](https://github.com/earendil-works/pi)** (`@earendil-works/pi-coding-agent` / `@earendil-works/pi-ai`). Many thanks to the Pi project and its authors for the awesome open-source agent framework.
