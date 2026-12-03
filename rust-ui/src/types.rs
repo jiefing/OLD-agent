@@ -39,6 +39,25 @@ pub struct ProxyConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct UiConfig {
+    #[serde(default = "default_chat_bg")]
+    pub chat_background: String,
+}
+
+fn default_chat_bg() -> String {
+    "white".to_string()
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            chat_background: default_chat_bg(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ModelListItem {
     pub id: String,
     #[serde(default)]

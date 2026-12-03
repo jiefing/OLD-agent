@@ -45,6 +45,7 @@ fn render_settings_window(app: &mut Agent98App, ctx: &Context) {
             let tabs = [
                 (SettingsTab::Providers, "提供商与模型"),
                 (SettingsTab::Proxy, "网络代理"),
+                (SettingsTab::Appearance, "外观"),
                 (SettingsTab::Skills, "技能 (Skills)"),
                 (SettingsTab::Mcp, "MCP 服务"),
                 (SettingsTab::Data, "便携数据与信息"),
@@ -54,6 +55,7 @@ fn render_settings_window(app: &mut Agent98App, ctx: &Context) {
                 app.settings_tab = active;
                 match active {
                     SettingsTab::Proxy => app.call_core("proxy.get", json!({}), PendingOp::ProxyGet),
+                    SettingsTab::Appearance => app.call_core("ui.get", json!({}), PendingOp::UiGet),
                     SettingsTab::Skills => app.call_core("skills.list", json!({}), PendingOp::SkillsList),
                     SettingsTab::Mcp => app.call_core("mcp.list", json!({}), PendingOp::McpList),
                     _ => {}
@@ -70,6 +72,7 @@ fn render_settings_window(app: &mut Agent98App, ctx: &Context) {
                     match app.settings_tab {
                         SettingsTab::Providers => render_providers_tab(app, ui),
                         SettingsTab::Proxy => render_proxy_tab(app, ui),
+                        SettingsTab::Appearance => render_appearance_tab(app, ui),
                         SettingsTab::Skills => render_skills_tab(app, ui),
                         SettingsTab::Mcp => render_mcp_tab(app, ui),
                         SettingsTab::Data => render_data_tab(app, ui),
@@ -229,19 +232,13 @@ fn render_providers_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
                                 ui.end_row();
 
                                 ui.label("接口类型:");
-                                let current_label = SUPPORTED_API_TYPES
-                                    .iter()
-                                    .find(|(k, _)| *k == draft.api_type)
-                                    .map(|(_, v)| *v)
-                                    .unwrap_or(&draft.api_type);
-                                egui::ComboBox::from_id_salt("prov_api_type_combo")
-                                    .selected_text(current_label)
-                                    .width(310.0)
-                                    .show_ui(ui, |ui| {
-                                        for (k, v) in SUPPORTED_API_TYPES {
-                                            ui.selectable_value(&mut draft.api_type, (*k).to_string(), *v);
-                                        }
-                                    });
+                                win98::combo_box(
+                                    ui,
+                                    "prov_api_type_combo",
+                                    &mut draft.api_type,
+                                    SUPPORTED_API_TYPES,
+                                    310.0,
+                                );
                                 ui.end_row();
 
                                 ui.label("API 地址:");
@@ -268,7 +265,7 @@ fn render_providers_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
                                             );
                                         });
                                         if draft.has_api_key {
-                                            ui.checkbox(&mut app.provider_form.clear_api_key, "清除密钥");
+                                            win98::checkbox(ui, &mut app.provider_form.clear_api_key, "清除密钥");
                                         }
                                     });
                                     ui.label(
@@ -281,7 +278,7 @@ fn render_providers_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
 
                                 ui.label("网络代理:");
                                 ui.horizontal(|ui| {
-                                    ui.checkbox(&mut draft.use_proxy, "该提供商请求走网络代理");
+                                    win98::checkbox(ui, &mut draft.use_proxy, "该提供商请求走网络代理");
                                     let status_txt = if !app.proxy_form.enabled {
                                         "（当前全局代理未启用）"
                                     } else {
@@ -378,7 +375,7 @@ fn render_providers_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
                                                 Vec2::new(32.0, 22.0),
                                                 egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
                                                 |ui| {
-                                                    ui.checkbox(&mut m.reasoning, "");
+                                                    win98::checkbox(ui, &mut m.reasoning, "");
                                                 },
                                             );
                                             if win98::small_button_enabled(ui, model_count > 1, "删").clicked() {
@@ -593,10 +590,11 @@ fn render_fetched_models_picker_window(app: &mut Agent98App, ctx: &Context) {
 
             ui.add_space(6.0);
             let needle = app.provider_form.fetched_search.trim().to_lowercase();
+            let list_h = (ui.available_height() - 44.0).max(160.0);
             win98::sunken_box(ui, win98::WIN_WHITE, |ui| {
                 ScrollArea::vertical()
                     .id_salt("fetched_models_scroll")
-                    .max_height(310.0)
+                    .max_height(list_h)
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         for m in &app.provider_form.fetched_models {
@@ -606,7 +604,7 @@ fn render_fetched_models_picker_window(app: &mut Agent98App, ctx: &Context) {
                             let mut checked = app.provider_form.fetched_selected.contains(&m.id);
                             let tag = if m.reasoning { " [推理]" } else { "" };
                             let label = format!("{}  (上下文 {} / 输出 {}){}", m.id, m.context_window, m.max_tokens, tag);
-                            if ui.checkbox(&mut checked, RichText::new(label).monospace().size(12.0)).changed() {
+                            if win98::checkbox(ui, &mut checked, label).changed() {
                                 if checked {
                                     app.provider_form.fetched_selected.insert(m.id.clone());
                                 } else {
@@ -684,7 +682,7 @@ fn render_proxy_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
             .spacing([10.0, 8.0])
             .show(ui, |ui| {
                 ui.label("总开关:");
-                ui.checkbox(&mut app.proxy_form.enabled, "启用网络代理");
+                win98::checkbox(ui, &mut app.proxy_form.enabled, "启用网络代理");
                 ui.end_row();
 
                 ui.label("代理地址:");
@@ -831,7 +829,7 @@ fn render_skills_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
 
                             for s in skills {
                                 let mut enabled = s.enabled;
-                                if ui.checkbox(&mut enabled, "").changed() {
+                                if win98::checkbox(ui, &mut enabled, "").changed() {
                                     app.call_core(
                                         "skills.enable",
                                         json!({ "id": s.id, "enabled": enabled }),
@@ -959,17 +957,12 @@ fn render_mcp_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
 
                                 ui.label("传输类型:");
                                 ui.horizontal(|ui| {
-                                    egui::ComboBox::from_id_salt("mcp_transport_combo")
-                                        .selected_text(if draft.transport == "stdio" {
-                                            "本地命令 (stdio)"
-                                        } else {
-                                            "远程 (Streamable HTTP)"
-                                        })
-                                        .show_ui(ui, |ui| {
-                                            ui.selectable_value(&mut draft.transport, "stdio".into(), "本地命令 (stdio)");
-                                            ui.selectable_value(&mut draft.transport, "http".into(), "远程 (Streamable HTTP)");
-                                        });
-                                    ui.checkbox(&mut draft.enabled, "启用服务");
+                                    let transports = [
+                                        ("stdio", "本地命令 (stdio)"),
+                                        ("http", "远程 (Streamable HTTP)"),
+                                    ];
+                                    win98::combo_box(ui, "mcp_transport_combo", &mut draft.transport, &transports, 195.0);
+                                    win98::checkbox(ui, &mut draft.enabled, "启用服务");
                                 });
                                 ui.end_row();
 
@@ -1014,7 +1007,7 @@ fn render_mcp_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
                                                 .hint_text(hint),
                                         );
                                     });
-                                    ui.checkbox(&mut app.mcp_form.clear_secrets, "清空已保存的敏感字段");
+                                    win98::checkbox(ui, &mut app.mcp_form.clear_secrets, "清空已保存的敏感字段");
                                 });
                                 ui.end_row();
                             });
@@ -1031,7 +1024,7 @@ fn render_mcp_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
                                             Some(d) if !d.is_empty() => format!("{} — {}", t.name, d),
                                             _ => t.name.clone(),
                                         };
-                                        if ui.checkbox(&mut allowed, label).changed() {
+                                        if win98::checkbox(ui, &mut allowed, label).changed() {
                                             if allowed {
                                                 if !draft.allowed_tools.contains(&t.name) {
                                                     draft.allowed_tools.push(t.name.clone());
@@ -1162,6 +1155,55 @@ fn render_mcp_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
     }
 }
 
+fn render_appearance_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
+    win98::group_box(ui, "会话背景颜色", |ui| {
+        ui.label("选择对话窗口的背景颜色（立即生效并保存到便携目录 data/ui.json）：");
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            for &(key, label) in win98::CHAT_BG_PRESETS {
+                let col = win98::chat_bg_color(key);
+                let is_active = app.chat_background == key;
+                ui.vertical(|ui| {
+                    let (swatch_rect, resp) = ui.allocate_exact_size(Vec2::new(72.0, 38.0), egui::Sense::click());
+                    ui.painter().rect_filled(swatch_rect, egui::CornerRadius::ZERO, col);
+                    if is_active {
+                        ui.painter().rect_stroke(
+                            swatch_rect,
+                            egui::CornerRadius::ZERO,
+                            Stroke::new(2.0_f32, win98::WIN_NAVY),
+                            egui::StrokeKind::Inside,
+                        );
+                    } else {
+                        win98::draw_bevel(ui, swatch_rect, true);
+                    }
+                    let mut checked = is_active;
+                    let chk_resp = win98::checkbox(ui, &mut checked, label);
+                    if (resp.clicked() || chk_resp.changed()) && app.chat_background != key {
+                        app.chat_background = key.to_string();
+                        app.call_core("ui.save", json!({ "chatBackground": key }), PendingOp::UiSave);
+                    }
+                });
+            }
+        });
+
+        ui.add_space(12.0);
+        ui.label("预览效果：");
+        ui.add_space(4.0);
+        let preview_bg = win98::chat_bg_color(&app.chat_background);
+        win98::sunken_box(ui, preview_bg, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(RichText::new("你:").color(win98::WIN_BLACK));
+            ui.label("  请帮我写一段简短的 Python 代码。");
+            ui.add_space(3.0);
+            ui.separator();
+            ui.add_space(3.0);
+            ui.label(RichText::new("DeepSeek-V3:").color(win98::WIN_NAVY));
+            ui.label("  好的，这是在当前背景色下的正文与代码显示效果。");
+        });
+    });
+}
+
 fn render_data_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
     win98::group_box(ui, "便携运行环境", |ui| {
         if let Some(info) = &app.app_info {
@@ -1196,9 +1238,9 @@ fn render_data_tab(app: &mut Agent98App, ui: &mut egui::Ui) {
     });
     ui.add_space(8.0);
     win98::group_box(ui, "迁移与更新说明", |ui| {
-        ui.label("• 所有配置、加密凭据、历史会话、已导入技能和缓存均保存在 data/ 内，不读取也不写入全局 Pi 目录。");
-        ui.label("• 升级版本时保留 data/ 文件夹，替换其余文件即可保留全部历史数据。");
-        ui.label("• 移动程序目录或跨机迁移时请一并保留 data/credentials/；请勿将 data/ 分享到公开仓库。");
+        ui.label("- 所有配置、加密凭据、历史会话、已导入技能和缓存均保存在 data/ 内，不读取也不写入全局 Pi 目录。");
+        ui.label("- 升级版本时保留 data/ 文件夹，替换其余文件即可保留全部历史数据。");
+        ui.label("- 移动程序目录或跨机迁移时请一并保留 data/credentials/；请勿将 data/ 分享到公开仓库。");
     });
 }
 
@@ -1259,7 +1301,7 @@ fn render_session_manager_window(app: &mut Agent98App, ctx: &Context) {
 
             ui.add_space(8.0);
             win98::group_box(ui, "历史会话", |ui| {
-                ui.checkbox(&mut app.session_filter_project, "仅显示当前项目的会话");
+                win98::checkbox(ui, &mut app.session_filter_project, "仅显示当前项目的会话");
                 ui.add_space(4.0);
 
                 let mut sessions = app.sessions.clone();

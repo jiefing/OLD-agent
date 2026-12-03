@@ -28,10 +28,15 @@
 - **绿色便携**：所有配置、加密凭据、历史会话与缓存全部保存在程序同级 `data/` 目录中，拷走即用，不污染系统用户目录。
 
 ### 快速使用（Windows 便携版）
-1. 前往 [Releases](../../releases) 下载最新的 `OLD-agent-v0.1.0-win64-portable.zip`。
+1. 前往 [Releases](../../releases) 下载最新的 `OLD-agent-v0.2.0-win64-portable.zip`。
 2. 解压到任意**可写目录**（如 `D:\Tools\OLD agent\`，请勿放在无写入权限的 `Program Files`）。
 3. 双击 `OLD agent.exe` 运行，无需安装 Node.js 或其他运行时。
 4. 在菜单栏点击 `设置(O) -> 提供商与模型...` 配置 API Key，即可开始使用。
+
+### 从旧版本升级（保留历史数据）
+所有配置、加密凭据、历史对话、代理与外观设置均保存在程序同级的 `data/` 目录中（新版压缩包不含 `data/`）：
+- **方式一**：关闭旧版程序后，将新版压缩包直接解压覆盖到旧目录即可。
+- **方式二**：关闭旧版程序，将新版解压到新目录，再把旧目录的整个 `data/` 文件夹复制过去。
 
 ### 从源码构建
 环境要求：
@@ -74,10 +79,15 @@ Its UI is built with **pure native Rust (`eframe`/`egui`)** — zero Electron, C
 - **100% Portable**: All settings, encrypted credentials, sessions, and caches live inside the sibling `data/` folder — move the folder anywhere without touching your system profile.
 
 ### Quick Start (Windows Portable)
-1. Download `OLD-agent-v0.1.0-win64-portable.zip` from [Releases](../../releases).
+1. Download `OLD-agent-v0.2.0-win64-portable.zip` from [Releases](../../releases).
 2. Extract to any **writable folder** (avoid read-only `Program Files`).
 3. Double-click `OLD agent.exe` — no pre-installed Node.js required.
 4. Open `设置(O) -> 提供商与模型...` to configure your API provider and start chatting.
+
+### Upgrading from an Older Version (Keep Your Data)
+All settings, encrypted API keys, chat history, proxy & appearance preferences live inside the sibling `data/` folder (not included in release zips):
+- **Option 1**: Close the old app and extract the new zip directly over the existing folder.
+- **Option 2**: Extract the new zip into a fresh folder and copy your old `data/` folder into it.
 
 ### Build from Source
 Requirements:

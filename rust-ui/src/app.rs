@@ -12,6 +12,7 @@ use std::process::Command;
 pub enum SettingsTab {
     Providers,
     Proxy,
+    Appearance,
     Skills,
     Mcp,
     Data,
@@ -65,6 +66,8 @@ pub enum PendingOp {
     ProxyGet,
     ProxySave,
     ProxyTest,
+    UiGet,
+    UiSave,
     SkillImport,
     SkillEnable,
     SkillRemove,
@@ -215,9 +218,13 @@ pub struct Agent98App {
     pub screenshot_tour: Option<ScreenshotTour>,
     pub deferred_events: Vec<egui::Event>,
     pub chat_rect: egui::Rect,
+    pub chat_content_origin: egui::Pos2,
+    pub sel_anchor_content: Option<egui::Pos2>,
+    pub sel_head_content: Option<egui::Pos2>,
     pub post_menu_ignore_frames: u8,
     pub transcript_all_selected: bool,
     pub composer_has_focus: bool,
+    pub chat_background: String,
 }
 
 impl Agent98App {
@@ -268,9 +275,13 @@ impl Agent98App {
             screenshot_tour: None,
             deferred_events: Vec::new(),
             chat_rect: egui::Rect::NOTHING,
+            chat_content_origin: egui::Pos2::ZERO,
+            sel_anchor_content: None,
+            sel_head_content: None,
             post_menu_ignore_frames: 0,
             transcript_all_selected: false,
             composer_has_focus: false,
+            chat_background: "white".to_string(),
         };
         app.refresh_all();
         app.call_core("providers.presets", json!({}), PendingOp::ProvidersPresets);
@@ -529,6 +540,7 @@ impl Agent98App {
         self.call_core("mcp.list", json!({}), PendingOp::McpList);
         self.call_core("approvals.list", json!({}), PendingOp::ApprovalsList);
         self.call_core("proxy.get", json!({}), PendingOp::ProxyGet);
+        self.call_core("ui.get", json!({}), PendingOp::UiGet);
     }
 
     pub fn format_model_key(provider_id: &str, model_id: &str) -> String {
@@ -841,6 +853,11 @@ impl Agent98App {
                 if let Ok(cfg) = serde_json::from_value::<ProxyConfig>(v) {
                     self.proxy_form.enabled = cfg.enabled;
                     self.proxy_form.url = cfg.url;
+                }
+            }
+            (PendingOp::UiGet, Ok(v)) | (PendingOp::UiSave, Ok(v)) => {
+                if let Ok(cfg) = serde_json::from_value::<UiConfig>(v) {
+                    self.chat_background = cfg.chat_background;
                 }
             }
             (PendingOp::ProxySave, Ok(v)) => {
@@ -1300,8 +1317,39 @@ impl eframe::App for Agent98App {
                 i.pointer = Default::default();
                 i.events.retain(|e| !matches!(e, egui::Event::PointerButton { .. }));
             });
-        } else if ctx.input(|i| i.pointer.primary_pressed() || i.key_pressed(egui::Key::Escape)) {
-            self.transcript_all_selected = false;
+        } else {
+            // Track left-drag selection anchor/head in chat-content coordinates for Win98 white-on-navy text inversion
+            let (pri_pressed, pri_down, ptr_pos, esc) = ctx.input(|i| {
+                (
+                    i.pointer.primary_pressed(),
+                    i.pointer.primary_down(),
+                    i.pointer.interact_pos(),
+                    i.key_pressed(egui::Key::Escape),
+                )
+            });
+            if pri_pressed || esc {
+                self.transcript_all_selected = false;
+            }
+            if esc {
+                self.sel_anchor_content = None;
+                self.sel_head_content = None;
+            } else if pri_pressed {
+                if let Some(p) = ptr_pos {
+                    if self.chat_rect.contains(p) {
+                        let rel = egui::pos2(p.x - self.chat_content_origin.x, p.y - self.chat_content_origin.y);
+                        self.sel_anchor_content = Some(rel);
+                        self.sel_head_content = Some(rel);
+                    } else {
+                        self.sel_anchor_content = None;
+                        self.sel_head_content = None;
+                    }
+                }
+            } else if pri_down && self.sel_anchor_content.is_some() {
+                if let Some(p) = ptr_pos {
+                    let rel = egui::pos2(p.x - self.chat_content_origin.x, p.y - self.chat_content_origin.y);
+                    self.sel_head_content = Some(rel);
+                }
+            }
         }
 
         // Chat area Ctrl+A / Ctrl+C keyboard shortcuts
@@ -1369,21 +1417,23 @@ impl eframe::App for Agent98App {
                 self.render_composer(ui);
             });
 
-        // 4. Center Pure White Sunken Transcript Viewport (1998 classic style)
+        // 4. Center Sunken Transcript Viewport (1998 classic style)
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(win98::WIN_BG).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 2 }))
             .show(ctx, |ui| {
                 let chat_bg = if self.transcript_all_selected {
-                    Color32::from_rgb(208, 224, 248)
+                    win98::WIN_NAVY
                 } else {
-                    win98::WIN_WHITE
+                    win98::chat_bg_color(&self.chat_background)
                 };
                 let frame_resp = win98::sunken_panel(chat_bg).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
                     let scroll = ScrollArea::vertical()
+                        .drag_to_scroll(false)
                         .auto_shrink([false, false])
                         .stick_to_bottom(true);
                     scroll.show(ui, |ui| {
+                        self.chat_content_origin = ui.min_rect().min;
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::symmetric(6, 4))
                             .show(ui, |ui| {
@@ -1501,7 +1551,7 @@ impl Agent98App {
                 } else {
                     let recents = self.projects.clone();
                     for p in recents.iter().take(10) {
-                        let prefix = if p == &self.selected_project { "✓ " } else { "   " };
+                        let prefix = if p == &self.selected_project { "* " } else { "  " };
                         let p_clone = p.clone();
                         if win98::menu_item(ui, &format!("{prefix}{p}"), true) {
                             *close = true;
@@ -1562,7 +1612,7 @@ impl Agent98App {
                         let key = Self::format_model_key(&m.provider_id, &m.id);
                         let label = format!(
                             "{}{} / {}",
-                            if key == active_key { "✓ " } else { "   " },
+                            if key == active_key { "* " } else { "  " },
                             m.provider_name,
                             m.name.as_deref().unwrap_or(&m.id)
                         );
@@ -1596,6 +1646,14 @@ impl Agent98App {
                         app.settings_open = true;
                         app.settings_tab = SettingsTab::Proxy;
                         app.call_core("proxy.get", json!({}), PendingOp::ProxyGet);
+                    }));
+                }
+                if win98::menu_item(ui, "外观与背景...", true) {
+                    *close = true;
+                    action = Some(Box::new(|app| {
+                        app.settings_open = true;
+                        app.settings_tab = SettingsTab::Appearance;
+                        app.call_core("ui.get", json!({}), PendingOp::UiGet);
                     }));
                 }
                 if win98::menu_item(ui, "技能 (Skills)...", true) {
@@ -1665,6 +1723,22 @@ impl Agent98App {
         let mut rendered_tool_ids: HashSet<String> = HashSet::new();
         let messages = self.messages.clone();
         let mut has_rendered_turn = false;
+        let has_partial = !self.transcript_all_selected
+            && egui::text_selection::LabelSelectionState::load(ui.ctx()).has_selection();
+        let sel_ctx = ChatSelCtx {
+            all_selected: self.transcript_all_selected,
+            partial_span: if has_partial {
+                match (self.sel_anchor_content, self.sel_head_content) {
+                    (Some(a), Some(b)) if (a - b).length_sq() > 4.0 => Some((
+                        egui::pos2(self.chat_content_origin.x + a.x, self.chat_content_origin.y + a.y),
+                        egui::pos2(self.chat_content_origin.x + b.x, self.chat_content_origin.y + b.y),
+                    )),
+                    _ => None,
+                }
+            } else {
+                None
+            },
+        };
 
         for (idx, msg) in messages.iter().enumerate() {
             if msg.role == "toolResult" {
@@ -1693,7 +1767,7 @@ impl Agent98App {
                 if has_rendered_turn {
                     draw_turn_divider(ui);
                 }
-                render_message_card(ui, "你", &msg.text, msg.timestamp, true, false);
+                render_message_card(ui, "你", &msg.text, msg.timestamp, true, false, &sel_ctx);
                 ui.add_space(4.0);
                 has_rendered_turn = true;
                 continue;
@@ -1705,7 +1779,7 @@ impl Agent98App {
                         draw_turn_divider(ui);
                     }
                     let speaker = self.model_display_name_for(msg.provider.as_deref(), msg.model.as_deref());
-                    render_message_card(ui, &speaker, &msg.text, msg.timestamp, false, false);
+                    render_message_card(ui, &speaker, &msg.text, msg.timestamp, false, false, &sel_ctx);
                     ui.add_space(4.0);
                     has_rendered_turn = true;
                 }
@@ -1756,14 +1830,14 @@ impl Agent98App {
             ui.add_space(6.0);
         }
 
-        // Streaming / Thinking indicator (classic 1998 style)
+        // Streaming / Thinking indicator (classic 1998 style, green thinking prompt)
         if !self.streaming_text.is_empty() {
             if has_rendered_turn {
                 draw_turn_divider(ui);
             }
             let speaker = self.current_model_display_name();
-            let draft = format!("{}▌", self.streaming_text);
-            render_message_card(ui, &speaker, &draft, None, false, true);
+            let draft = format!("{}_", self.streaming_text);
+            render_message_card(ui, &speaker, &draft, None, false, true, &sel_ctx);
             ui.add_space(6.0);
         } else if self.is_busy() {
             let label = match self.run_state.as_str() {
@@ -1771,7 +1845,12 @@ impl Agent98App {
                 "stopping" => "* 正在停止...",
                 _ => "* 思考中...",
             };
-            ui.label(RichText::new(label).size(15.0).color(win98::WIN_MUTED));
+            let thinking_col = if self.transcript_all_selected {
+                Color32::from_rgb(144, 238, 144)
+            } else {
+                win98::WIN_OK
+            };
+            ui.label(RichText::new(label).size(14.5).color(thinking_col));
             ui.add_space(4.0);
         }
 
@@ -1861,7 +1940,7 @@ impl Agent98App {
                     ui.label(RichText::new(format!("[{}]", tool.name)).monospace().strong());
                     ui.label(RichText::new(summarize_args(&tool.arguments)).monospace().small().color(win98::WIN_MUTED));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let toggle_txt = if expanded { "收起 ▾" } else { "详情 ▸" };
+                        let toggle_txt = if expanded { "收起 [-]" } else { "详情 [+]" };
                         if ui.small_button(toggle_txt).clicked() {
                             if expanded {
                                 self.expanded_tools.remove(&tool.id);
@@ -1925,7 +2004,7 @@ impl Agent98App {
                 });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if win98::primary_button(ui, "✓ 允许 (仅本次)").clicked() {
+                    if win98::primary_button(ui, "允许 (仅本次)").clicked() {
                         let id = current.id.clone();
                         self.call_core(
                             "approval.respond",
@@ -1957,7 +2036,44 @@ impl Agent98App {
                     .desired_rows(2)
                     .frame(false)
                     .hint_text("输入消息... (Enter 发送，Shift+Enter 换行)");
-                let resp = ui.add(te);
+                let te_out = te.show(ui);
+                // Invert selected / IME preedit text to crisp #FFFFFF on #000080 Win98 navy
+                if let Some(range) = te_out.cursor_range {
+                    if !range.is_empty() && !self.composer_text.is_empty() {
+                        let [min_c, max_c] = range.sorted_cursors();
+                        let white_job = invert_job_to_white((*te_out.galley.job).clone());
+                        let white_galley = ui.painter().layout_job(white_job);
+                        let gpos = te_out.galley_pos;
+                        let box_rect = te_out.response.rect;
+                        for ri in min_c.rcursor.row..=max_c.rcursor.row.min(white_galley.rows.len().saturating_sub(1)) {
+                            let row = &white_galley.rows[ri];
+                            let left = if ri == min_c.rcursor.row {
+                                row.x_offset(min_c.rcursor.column)
+                            } else {
+                                row.rect.left()
+                            };
+                            let right = if ri == max_c.rcursor.row {
+                                row.x_offset(max_c.rcursor.column)
+                            } else {
+                                row.rect.right()
+                            };
+                            if right > left + 0.5 {
+                                let clip = egui::Rect::from_min_max(
+                                    egui::pos2(gpos.x + left, gpos.y + row.min_y()),
+                                    egui::pos2(gpos.x + right, gpos.y + row.max_y()),
+                                )
+                                .intersect(box_rect);
+                                if clip.width() > 0.5 && clip.height() > 0.5 {
+                                    ui.painter().rect_filled(clip, egui::CornerRadius::ZERO, win98::WIN_NAVY);
+                                    ui.painter()
+                                        .with_clip_rect(clip)
+                                        .galley(gpos, white_galley.clone(), win98::WIN_WHITE);
+                                }
+                            }
+                        }
+                    }
+                }
+                let resp = te_out.response;
                 self.composer_has_focus = resp.has_focus();
                 if resp.secondary_clicked() {
                     resp.request_focus();
@@ -2040,7 +2156,7 @@ impl Agent98App {
                 _ => ("就绪", win98::WIN_OK),
             };
             win98::status_pane(ui, |ui| {
-                ui.label(RichText::new("●").color(led_col).small());
+                win98::paint_status_led(ui, led_col);
                 ui.label(RichText::new(st_label).small());
             });
 
@@ -2101,6 +2217,90 @@ impl Agent98App {
     }
 }
 
+struct ChatSelCtx {
+    all_selected: bool,
+    partial_span: Option<(egui::Pos2, egui::Pos2)>,
+}
+
+fn invert_job_to_white(mut job: egui::text::LayoutJob) -> egui::text::LayoutJob {
+    for sec in &mut job.sections {
+        sec.format.color = win98::WIN_WHITE;
+        if sec.format.underline.width > 0.0 {
+            sec.format.underline.color = win98::WIN_WHITE;
+        }
+        if sec.format.strikethrough.width > 0.0 {
+            sec.format.strikethrough.color = win98::WIN_WHITE;
+        }
+    }
+    job
+}
+
+/// Renders a chat label with authentic Win98 #000080 deep-blue selection + #FFFFFF inverted text
+fn chat_label(ui: &mut egui::Ui, job: egui::text::LayoutJob, sel_ctx: &ChatSelCtx) -> egui::Response {
+    if sel_ctx.all_selected {
+        return ui.label(invert_job_to_white(job));
+    }
+    let job_for_overlay = if sel_ctx.partial_span.is_some() {
+        Some(job.clone())
+    } else {
+        None
+    };
+    let resp = ui.label(job);
+
+    if let (Some((a, b)), Some(raw_job)) = (sel_ctx.partial_span, job_for_overlay) {
+        let (top_pt, bot_pt) = if a.y < b.y || ((a.y - b.y).abs() < 1.0 && a.x <= b.x) {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        let r = resp.rect;
+        // Check if vertical drag span overlaps this label
+        if bot_pt.y >= r.min.y && top_pt.y <= r.max.y {
+            let mut white_job = invert_job_to_white(raw_job);
+            white_job.wrap.max_width = r.width().max(1.0);
+            let white_galley = ui.painter().layout_job(white_job);
+
+            let local_start = if top_pt.y < r.min.y {
+                egui::vec2(0.0, 0.0)
+            } else {
+                egui::vec2((top_pt.x - r.min.x).max(0.0), (top_pt.y - r.min.y).clamp(0.0, r.height()))
+            };
+            let local_end = if bot_pt.y > r.max.y {
+                egui::vec2(r.width() + 4.0, r.height())
+            } else {
+                egui::vec2((bot_pt.x - r.min.x).max(0.0), (bot_pt.y - r.min.y).clamp(0.0, r.height()))
+            };
+
+            let c_start = white_galley.cursor_from_pos(local_start);
+            let c_end = white_galley.cursor_from_pos(local_end);
+            let (min_c, max_c) = if c_start.ccursor.index <= c_end.ccursor.index {
+                (c_start.rcursor, c_end.rcursor)
+            } else {
+                (c_end.rcursor, c_start.rcursor)
+            };
+
+            if min_c != max_c {
+                for ri in min_c.row..=max_c.row.min(white_galley.rows.len().saturating_sub(1)) {
+                    let row = &white_galley.rows[ri];
+                    let left = if ri == min_c.row { row.x_offset(min_c.column) } else { row.rect.left() };
+                    let right = if ri == max_c.row { row.x_offset(max_c.column) } else { row.rect.right() };
+                    if right > left + 0.5 {
+                        let clip = egui::Rect::from_min_max(
+                            egui::pos2(r.min.x + left, r.min.y + row.min_y()),
+                            egui::pos2(r.min.x + right, r.min.y + row.max_y()),
+                        );
+                        ui.painter().rect_filled(clip, egui::CornerRadius::ZERO, win98::WIN_NAVY);
+                        ui.painter()
+                            .with_clip_rect(clip)
+                            .galley(r.min, white_galley.clone(), win98::WIN_WHITE);
+                    }
+                }
+            }
+        }
+    }
+    resp
+}
+
 fn draw_turn_divider(ui: &mut egui::Ui) {
     ui.add_space(4.0);
     ui.separator();
@@ -2114,26 +2314,38 @@ fn render_message_card(
     timestamp: Option<i64>,
     is_user: bool,
     _streaming: bool,
+    sel_ctx: &ChatSelCtx,
 ) {
-    // Authentic 1998 clean plain transcript style (matching 目标.png, zero indent bar)
-    let prefix_color = if is_user { win98::WIN_BLACK } else { win98::WIN_NAVY };
+    // Authentic 1998 clean plain transcript style
+    let prefix_color = if sel_ctx.all_selected {
+        win98::WIN_WHITE
+    } else if is_user {
+        win98::WIN_BLACK
+    } else {
+        win98::WIN_NAVY
+    };
+    let time_color = if sel_ctx.all_selected {
+        win98::WIN_LIGHT
+    } else {
+        win98::WIN_MUTED
+    };
     let time_str = timestamp.map(format_clock).unwrap_or_default();
 
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("{role_label}:")).size(15.5).color(prefix_color));
         if !time_str.is_empty() {
-            ui.label(RichText::new(format!("[{time_str}]")).small().color(win98::WIN_MUTED));
+            ui.label(RichText::new(format!("[{time_str}]")).small().color(time_color));
         }
     });
     egui::Frame::NONE
         .inner_margin(egui::Margin { left: 16, right: 4, top: 2, bottom: 2 })
         .show(ui, |ui| {
-            render_formatted_body(ui, text);
+            render_formatted_body(ui, text, sel_ctx);
         });
 }
 
 /// Renders Markdown (headings, lists, blockquotes, tables, hr, bold, italic, code, links) + LaTeX symbols
-fn render_formatted_body(ui: &mut egui::Ui, text: &str) {
+fn render_formatted_body(ui: &mut egui::Ui, text: &str, sel_ctx: &ChatSelCtx) {
     let mut in_code = false;
     let mut lang = String::new();
     let mut buf = String::new();
@@ -2178,7 +2390,7 @@ fn render_formatted_body(ui: &mut egui::Ui, text: &str) {
                             break;
                         }
                     }
-                    render_md_table(ui, &table_rows, idx);
+                    render_md_table(ui, &table_rows, idx, sel_ctx);
                     ui.add_space(4.0);
                     continue;
                 }
@@ -2193,7 +2405,7 @@ fn render_formatted_body(ui: &mut egui::Ui, text: &str) {
                     _ => 14.5,
                 };
                 ui.add_space(2.0);
-                ui.label(build_inline_markdown_job(content, size, true));
+                chat_label(ui, build_inline_markdown_job(content, size, true), sel_ctx);
                 ui.add_space(2.0);
                 idx += 1;
                 continue;
@@ -2204,20 +2416,20 @@ fn render_formatted_body(ui: &mut egui::Ui, text: &str) {
                 let content = rest.trim_start();
                 if !content.is_empty() {
                     let mut job = build_inline_markdown_job(content, 13.5, false);
-                    let quote_stroke = Stroke::new(1.0, Color32::from_rgb(120, 120, 120));
+                    let quote_stroke = Stroke::new(1.0_f32, Color32::from_rgb(120, 120, 120));
                     for sec in &mut job.sections {
                         sec.format.underline = quote_stroke;
                         if sec.format.color == win98::WIN_BLACK {
                             sec.format.color = Color32::from_rgb(70, 70, 70);
                         }
                     }
-                    ui.label(job);
+                    chat_label(ui, job, sel_ctx);
                 }
                 idx += 1;
                 continue;
             }
 
-            // Bullet list: - / * / + (preserving indent)
+            // Bullet list: - / * / + (SimSun-safe ASCII/GBK bullets, zero missing-glyph squares)
             let indent_spaces = raw_line.len() - raw_line.trim_start().len();
             let trimmed_start = raw_line.trim_start();
             if let Some(rest) = trimmed_start
@@ -2225,9 +2437,9 @@ fn render_formatted_body(ui: &mut egui::Ui, text: &str) {
                 .or_else(|| trimmed_start.strip_prefix("* "))
                 .or_else(|| trimmed_start.strip_prefix("+ "))
             {
-                let bullet = if indent_spaces >= 2 { "    ◦ " } else { "  • " };
+                let bullet = if indent_spaces >= 2 { "    - " } else { "  · " };
                 let decorated = format!("{bullet}{rest}");
-                ui.label(build_inline_markdown_job(&decorated, 14.0, false));
+                chat_label(ui, build_inline_markdown_job(&decorated, 14.0, false), sel_ctx);
                 idx += 1;
                 continue;
             }
@@ -2236,13 +2448,13 @@ fn render_formatted_body(ui: &mut egui::Ui, text: &str) {
             if let Some((num_prefix, rest)) = parse_ordered_list_line(trimmed_start) {
                 let pad = if indent_spaces >= 2 { "    " } else { "  " };
                 let decorated = format!("{pad}{num_prefix} {rest}");
-                ui.label(build_inline_markdown_job(&decorated, 14.0, false));
+                chat_label(ui, build_inline_markdown_job(&decorated, 14.0, false), sel_ctx);
                 idx += 1;
                 continue;
             }
 
             // Normal paragraph line
-            ui.label(build_inline_markdown_job(raw_line, 14.0, false));
+            chat_label(ui, build_inline_markdown_job(raw_line, 14.0, false), sel_ctx);
             idx += 1;
         }
     };
@@ -2250,11 +2462,12 @@ fn render_formatted_body(ui: &mut egui::Ui, text: &str) {
     let flush_code = |ui: &mut egui::Ui, lang: &str, code: &str| {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
+            let lang_col = if sel_ctx.all_selected { win98::WIN_LIGHT } else { win98::WIN_MUTED };
             ui.label(
                 RichText::new(format!("[{}]", if lang.is_empty() { "code" } else { lang }))
                     .monospace()
                     .small()
-                    .color(win98::WIN_MUTED),
+                    .color(lang_col),
             );
             if win98::small_button(ui, "复制").clicked() {
                 ui.ctx().copy_text(code.to_string());
@@ -2263,8 +2476,18 @@ fn render_formatted_body(ui: &mut egui::Ui, text: &str) {
         egui::Frame::NONE
             .inner_margin(egui::Margin { left: 10, right: 4, top: 2, bottom: 2 })
             .show(ui, |ui| {
-                ScrollArea::horizontal().id_salt(code.len()).show(ui, |ui| {
-                    ui.label(RichText::new(code).monospace().size(12.5).color(Color32::from_rgb(24, 24, 24)));
+                ScrollArea::horizontal().drag_to_scroll(false).id_salt(code.len()).show(ui, |ui| {
+                    let mut job = egui::text::LayoutJob::default();
+                    job.append(
+                        code,
+                        0.0,
+                        egui::text::TextFormat {
+                            font_id: egui::FontId::monospace(12.5),
+                            color: Color32::from_rgb(24, 24, 24),
+                            ..Default::default()
+                        },
+                    );
+                    chat_label(ui, job, sel_ctx);
                 });
             });
         ui.add_space(4.0);
@@ -2322,7 +2545,7 @@ fn parse_md_table_row(line: &str) -> Vec<String> {
     inner.split('|').map(|c| c.trim().to_string()).collect()
 }
 
-fn render_md_table(ui: &mut egui::Ui, rows: &[Vec<String>], salt: usize) {
+fn render_md_table(ui: &mut egui::Ui, rows: &[Vec<String>], salt: usize, sel_ctx: &ChatSelCtx) {
     if rows.is_empty() {
         return;
     }
@@ -2335,7 +2558,7 @@ fn render_md_table(ui: &mut egui::Ui, rows: &[Vec<String>], salt: usize) {
             for (r_idx, row) in rows.iter().enumerate() {
                 for c_idx in 0..cols {
                     let cell = row.get(c_idx).map(|s| s.as_str()).unwrap_or("");
-                    ui.label(build_inline_markdown_job(cell, 13.5, r_idx == 0));
+                    chat_label(ui, build_inline_markdown_job(cell, 13.5, r_idx == 0), sel_ctx);
                 }
                 ui.end_row();
             }
@@ -2362,7 +2585,7 @@ fn convert_latex_symbols(input: &str) -> String {
                     && !inner.contains('^')
                     && !inner.contains('_');
                 if !is_currency && !inner.is_empty() {
-                    out.push_str(&replace_latex_tokens(&inner));
+                    out.push_str(&render_latex_expr(&inner));
                     i = i + 1 + rel_end + 1;
                     continue;
                 }
@@ -2371,75 +2594,283 @@ fn convert_latex_symbols(input: &str) -> String {
         out.push(chars[i]);
         i += 1;
     }
-    replace_latex_tokens(&out)
+    render_latex_expr(&out)
 }
 
-fn replace_latex_tokens(input: &str) -> String {
-    let replacements: &[(&str, &str)] = &[
-        ("\\leftrightarrow", "↔"),
-        ("\\Leftrightarrow", "⇔"),
-        ("\\rightarrow", "→"),
-        ("\\Rightarrow", "⇒"),
-        ("\\leftarrow", "←"),
-        ("\\Leftarrow", "⇐"),
-        ("\\uparrow", "↑"),
-        ("\\downarrow", "↓"),
-        ("\\approx", "≈"),
-        ("\\neq", "≠"),
-        ("\\ne", "≠"),
-        ("\\leq", "≤"),
-        ("\\le", "≤"),
-        ("\\geq", "≥"),
-        ("\\ge", "≥"),
-        ("\\times", "×"),
-        ("\\div", "÷"),
-        ("\\pm", "±"),
-        ("\\cdot", "·"),
-        ("\\infty", "∞"),
-        ("\\sum", "∑"),
-        ("\\prod", "∏"),
-        ("\\sqrt", "√"),
-        ("\\partial", "∂"),
-        ("\\nabla", "∇"),
-        ("\\forall", "∀"),
-        ("\\exists", "∃"),
-        ("\\in", "∈"),
-        ("\\notin", "∉"),
-        ("\\subset", "⊂"),
-        ("\\subseteq", "⊆"),
-        ("\\cup", "∪"),
-        ("\\cap", "∩"),
-        ("\\emptyset", "∅"),
-        ("\\alpha", "α"),
-        ("\\beta", "β"),
-        ("\\gamma", "γ"),
-        ("\\delta", "δ"),
-        ("\\epsilon", "ε"),
-        ("\\theta", "θ"),
-        ("\\lambda", "λ"),
-        ("\\mu", "μ"),
-        ("\\pi", "π"),
-        ("\\sigma", "σ"),
-        ("\\phi", "φ"),
-        ("\\omega", "ω"),
-        ("\\Delta", "Δ"),
-        ("\\Sigma", "Σ"),
-        ("\\Omega", "Ω"),
-        ("\\checkmark", "✓"),
-        ("\\bullet", "•"),
-        ("\\dots", "…"),
-        ("\\ldots", "…"),
-        ("\\to", "→"),
-        ("^2", "²"),
-        ("^3", "³"),
-    ];
-    let mut s = input.to_string();
-    for &(from, to) in replacements {
-        if s.contains(from) {
-            s = s.replace(from, to);
-        }
+fn to_simsun_superscript(s: &str) -> Option<&'static str> {
+    match s {
+        "1" => Some("¹"),
+        "2" => Some("²"),
+        "3" => Some("³"),
+        _ => None,
     }
-    s
+}
+
+fn read_script_arg(chars: &[char], start: usize) -> Option<(String, usize)> {
+    if let Some((inner, after)) = read_brace_group(chars, start) {
+        return Some((render_latex_expr(&inner).trim().to_string(), after));
+    }
+    let mut i = start;
+    while i < chars.len() && chars[i] == ' ' {
+        i += 1;
+    }
+    if i < chars.len() {
+        Some((chars[i].to_string(), i + 1))
+    } else {
+        None
+    }
+}
+
+fn read_brace_group(chars: &[char], start: usize) -> Option<(String, usize)> {
+    let mut i = start;
+    while i < chars.len() && chars[i] == ' ' {
+        i += 1;
+    }
+    if i >= chars.len() || chars[i] != '{' {
+        return None;
+    }
+    let mut depth = 0usize;
+    let content_start = i + 1;
+    while i < chars.len() {
+        if chars[i] == '{' {
+            depth += 1;
+        } else if chars[i] == '}' {
+            depth -= 1;
+            if depth == 0 {
+                let inner: String = chars[content_start..i].iter().collect();
+                return Some((inner, i + 1));
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn lookup_latex_cmd(cmd: &str) -> Option<&'static str> {
+    match cmd {
+        "leftrightarrow" => Some("↔"),
+        "Leftrightarrow" => Some("<=>"),
+        "rightarrow" | "to" => Some("→"),
+        "Rightarrow" => Some("=>"),
+        "leftarrow" => Some("←"),
+        "Leftarrow" => Some("<="),
+        "uparrow" => Some("↑"),
+        "downarrow" => Some("↓"),
+        "approx" => Some("≈"),
+        "neq" | "ne" => Some("≠"),
+        "leq" | "le" => Some("≤"),
+        "geq" | "ge" => Some("≥"),
+        "times" => Some("×"),
+        "div" => Some("÷"),
+        "pm" => Some("±"),
+        "mp" => Some("-/+"),
+        "cdot" => Some("·"),
+        "infty" => Some("∞"),
+        "sum" => Some("∑"),
+        "prod" => Some("∏"),
+        "int" => Some("∫"),
+        "iint" => Some("∫∫"),
+        "iiint" => Some("∫∫∫"),
+        "oint" => Some("∮"),
+        "lim" => Some("lim"),
+        "sin" => Some("sin"),
+        "cos" => Some("cos"),
+        "tan" => Some("tan"),
+        "log" => Some("log"),
+        "ln" => Some("ln"),
+        "exp" => Some("exp"),
+        "max" => Some("max"),
+        "min" => Some("min"),
+        "partial" => Some("∂"),
+        "nabla" => Some("∇"),
+        "forall" => Some("∀"),
+        "exists" => Some("∃"),
+        "in" => Some("∈"),
+        "notin" => Some("!∈"),
+        "subset" => Some("⊂"),
+        "subseteq" => Some("⊆"),
+        "cup" => Some("∪"),
+        "cap" => Some("∩"),
+        "emptyset" => Some("Ø"),
+        "alpha" => Some("α"),
+        "beta" => Some("β"),
+        "gamma" => Some("γ"),
+        "delta" => Some("δ"),
+        "epsilon" | "varepsilon" => Some("ε"),
+        "theta" => Some("θ"),
+        "lambda" => Some("λ"),
+        "mu" => Some("μ"),
+        "pi" => Some("π"),
+        "sigma" => Some("σ"),
+        "phi" | "varphi" => Some("φ"),
+        "omega" => Some("ω"),
+        "Delta" => Some("Δ"),
+        "Sigma" => Some("Σ"),
+        "Omega" => Some("Ω"),
+        "checkmark" => Some("√"),
+        "bullet" => Some("·"),
+        "dots" | "ldots" | "cdots" => Some("…"),
+        "quad" | "qquad" => Some(" "),
+        "left" | "right" | "displaystyle" | "limits" | "nolimits" | "big" | "Big" | "bigg" | "Bigg" => Some(""),
+        _ => None,
+    }
+}
+
+/// Word-boundary & brace-aware LaTeX renderer (100% SimSun-safe, zero missing-glyph tofu squares)
+fn render_latex_expr(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '\\' && i + 1 < chars.len() {
+            let next = chars[i + 1];
+            // Spacing commands: \, \: \; \! \ 
+            if matches!(next, ',' | ':' | ';' | '!' | ' ') {
+                if next != '!' {
+                    out.push(' ');
+                }
+                i += 2;
+                continue;
+            }
+            if matches!(next, '{' | '}' | '%' | '$' | '&' | '#' | '|') {
+                out.push(next);
+                i += 2;
+                continue;
+            }
+            if next.is_ascii_alphabetic() {
+                let cmd_start = i + 1;
+                let mut cmd_end = cmd_start;
+                while cmd_end < chars.len() && chars[cmd_end].is_ascii_alphabetic() {
+                    cmd_end += 1;
+                }
+                let cmd: String = chars[cmd_start..cmd_end].iter().collect();
+
+                if cmd == "frac" || cmd == "dfrac" || cmd == "tfrac" {
+                    if let Some((num_raw, after_num)) = read_brace_group(&chars, cmd_end) {
+                        if let Some((den_raw, after_den)) = read_brace_group(&chars, after_num) {
+                            let num = render_latex_expr(&num_raw).trim().to_string();
+                            let den = render_latex_expr(&den_raw).trim().to_string();
+                            let num_s = if num.contains('+') || num.contains('-') || num.contains(' ') {
+                                format!("({num})")
+                            } else {
+                                num
+                            };
+                            let den_s = if den.contains('+') || den.contains('-') || den.contains(' ') {
+                                format!("({den})")
+                            } else {
+                                den
+                            };
+                            out.push_str(&format!("{num_s}/{den_s}"));
+                            i = after_den;
+                            continue;
+                        }
+                    }
+                } else if cmd == "sqrt" {
+                    if let Some((inner_raw, after)) = read_brace_group(&chars, cmd_end) {
+                        let inner = render_latex_expr(&inner_raw).trim().to_string();
+                        if inner.chars().count() == 1 {
+                            out.push_str(&format!("√{inner}"));
+                        } else {
+                            out.push_str(&format!("√({inner})"));
+                        }
+                        i = after;
+                        continue;
+                    } else {
+                        out.push('√');
+                        i = cmd_end;
+                        continue;
+                    }
+                } else if matches!(cmd.as_str(), "text" | "mathrm" | "mathbf" | "mathit" | "operatorname") {
+                    if let Some((inner_raw, after)) = read_brace_group(&chars, cmd_end) {
+                        out.push_str(&render_latex_expr(&inner_raw));
+                        i = after;
+                        continue;
+                    }
+                } else if let Some(sym) = lookup_latex_cmd(&cmd) {
+                    out.push_str(sym);
+                    i = cmd_end;
+                    continue;
+                }
+            }
+        }
+
+        // Combined lower+upper limits after integral / sum / prod / evaluation bar: _{a}^{b} or ^{b}_{a} -> [a→b]
+        if (ch == '_' || ch == '^') && i + 1 < chars.len() {
+            let prev_is_limit_op = out
+                .trim_end()
+                .chars()
+                .last()
+                .map(|p| matches!(p, '∫' | '∮' | '∑' | '∏' | '|'))
+                .unwrap_or(false);
+            if prev_is_limit_op {
+                if let Some((first, after_first)) = read_script_arg(&chars, i + 1) {
+                    let mut j = after_first;
+                    while j < chars.len() && chars[j] == ' ' {
+                        j += 1;
+                    }
+                    let other_marker = if ch == '_' { '^' } else { '_' };
+                    if j < chars.len() && chars[j] == other_marker {
+                        if let Some((second, after_second)) = read_script_arg(&chars, j + 1) {
+                            let (low, high) = if ch == '_' { (first, second) } else { (second, first) };
+                            out.push_str(&format!("[{low}→{high}]"));
+                            i = after_second;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Superscript ^{...} or ^x (use only SimSun-native ¹²³, clean ^ otherwise)
+        if ch == '^' && i + 1 < chars.len() {
+            if let Some((inner_raw, after)) = read_brace_group(&chars, i + 1) {
+                let inner = render_latex_expr(&inner_raw).trim().to_string();
+                if let Some(sup) = to_simsun_superscript(&inner) {
+                    out.push_str(sup);
+                } else if inner.chars().count() == 1 {
+                    out.push('^');
+                    out.push_str(&inner);
+                } else {
+                    out.push_str(&format!("^({inner})"));
+                }
+                i = after;
+                continue;
+            } else {
+                let single = chars[i + 1].to_string();
+                if let Some(sup) = to_simsun_superscript(&single) {
+                    out.push_str(sup);
+                    i += 2;
+                    continue;
+                }
+            }
+        }
+
+        // Subscript _{...} (clean _x or _(expr), zero missing-glyph Unicode subscripts)
+        if ch == '_' && i + 1 < chars.len() {
+            if let Some((inner_raw, after)) = read_brace_group(&chars, i + 1) {
+                let inner = render_latex_expr(&inner_raw).trim().to_string();
+                if inner.chars().count() == 1 {
+                    out.push('_');
+                    out.push_str(&inner);
+                } else {
+                    out.push_str(&format!("_({inner})"));
+                }
+                i = after;
+                continue;
+            }
+        }
+
+        out.push(ch);
+        i += 1;
+    }
+
+    // Collapse accidental double spaces created by stripped commands
+    while out.contains("  ") && !input.contains("  ") {
+        out = out.replace("  ", " ");
+    }
+    out
 }
 
 fn build_inline_markdown_job(raw_line: &str, base_size: f32, is_heading: bool) -> egui::text::LayoutJob {

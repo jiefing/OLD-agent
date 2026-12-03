@@ -10,7 +10,7 @@ import { Providers, Skills } from './catalog.js';
 import { McpManager } from './mcp.js';
 import { Approvals } from './approvals.js';
 import { createTools, isWithin } from './tools.js';
-import { check, nonempty, validId, CoreError, type CoreEvent, type SessionInfo, type ChatMessage, type ProviderApiType, type ProviderConfig, type ProxyConfig } from './types.js';
+import { check, nonempty, validId, CoreError, type CoreEvent, type SessionInfo, type ChatMessage, type ProviderApiType, type ProviderConfig, type ProxyConfig, type UiConfig, type ChatBackgroundPreset } from './types.js';
 
 function messageView(message: any): ChatMessage {
   const content: any[] = Array.isArray(message.content) ? message.content : [];
@@ -54,6 +54,7 @@ export class AgentCore {
   private closed = false;
   private oldEnv: Record<string, string | undefined> = {};
   private proxyConfig: ProxyConfig = { enabled: false, url: '' };
+  private uiConfig: UiConfig = { chatBackground: 'white' };
   private proxyDispatcher: any = undefined;
   private proxyAls = new AsyncLocalStorage<boolean>();
   private origFetch?: typeof globalThis.fetch;
@@ -78,9 +79,14 @@ export class AgentCore {
       await core.vault.init(); await core.providers.init(); await core.skills.init(); await core.mcp.init();
       core.sessions = await core.storage.read('sessions/index.json', []);
       core.projects = await core.storage.read('projects.json', []);
+      const savedUi = await core.storage.read<Partial<UiConfig>>('ui.json', {});
+      const validBg: ChatBackgroundPreset[] = ['white', 'yellow', 'green', 'blue', 'gray'];
+      if (savedUi?.chatBackground && validBg.includes(savedUi.chatBackground)) {
+        core.uiConfig = { chatBackground: savedUi.chatBackground };
+      }
       await core.initProxy();
       await mkdir(core.storage.path('mcp/home'), { recursive: true });
-      await core.storage.write('settings.json', { coreVersion: '0.1.0', piVersion: '1.7.0', credentialMode: 'portable-local-key' });
+      await core.storage.write('settings.json', { coreVersion: '0.2.0', piVersion: '1.7.0', credentialMode: 'portable-local-key' });
       return core;
     } catch (error) { await core.close(); throw error; }
   }
@@ -256,7 +262,7 @@ export class AgentCore {
   }
   private async dispatch(method: string, p: Record<string, any>): Promise<unknown> {
     switch (method) {
-      case 'app.info': return { version: '0.1.0', piVersion: '1.7.0', appRoot: this.storage.appRoot, dataRoot: this.storage.data,
+      case 'app.info': return { version: '0.2.0', piVersion: '1.7.0', appRoot: this.storage.appRoot, dataRoot: this.storage.data,
         activeSessionId: this.active?.id, runId: this.run?.id, capabilities: ['openai-compatible', 'openai-responses', 'anthropic-messages', 'google-generative-ai', 'mistral-conversations', 'skills', 'mcp-stdio', 'mcp-streamable-http'], credentialMode: 'portable-local-key' };
       case 'providers.list': return this.providers.list();
       case 'providers.presets': return this.listProviderPresets();
@@ -270,6 +276,15 @@ export class AgentCore {
       case 'approvals.list': return this.approvals.list();
       case 'session.snapshot': return this.snapshot(p.id);
       case 'proxy.get': return structuredClone(this.proxyConfig);
+      case 'ui.get': return structuredClone(this.uiConfig);
+      case 'ui.save': {
+        const validBg: ChatBackgroundPreset[] = ['white', 'yellow', 'green', 'blue', 'gray'];
+        const bg = typeof p.chatBackground === 'string' ? p.chatBackground : 'white';
+        check(validBg.includes(bg as ChatBackgroundPreset), '无效的背景颜色预设');
+        this.uiConfig = { chatBackground: bg as ChatBackgroundPreset };
+        await this.storage.write('ui.json', this.uiConfig);
+        return structuredClone(this.uiConfig);
+      }
     }
     this.idle();
     switch (method) {

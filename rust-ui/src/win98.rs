@@ -105,6 +105,9 @@ pub fn configure_win98_style(ctx: &Context) {
     style.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
     style.text_styles.insert(egui::TextStyle::Monospace, egui::FontId::monospace(13.0));
     style.text_styles.insert(egui::TextStyle::Heading, egui::FontId::proportional(15.5));
+    ctx.set_theme(egui::Theme::Light);
+    ctx.set_style_of(egui::Theme::Light, style.clone());
+    ctx.set_style_of(egui::Theme::Dark, style.clone());
     ctx.set_style(style);
 }
 
@@ -565,6 +568,212 @@ pub fn property_sheet_tabs<T: PartialEq + Copy>(ui: &mut Ui, tabs: &[(T, &str)],
     changed
 }
 
+pub fn chat_bg_color(preset: &str) -> Color32 {
+    match preset {
+        "yellow" => Color32::from_rgb(250, 246, 232), // 淡黄
+        "green" => Color32::from_rgb(238, 246, 238),  // 淡绿
+        "blue" => Color32::from_rgb(238, 244, 250),   // 淡蓝
+        "gray" => Color32::from_rgb(242, 242, 242),   // 淡灰
+        _ => WIN_WHITE,                               // 纯白
+    }
+}
+
+pub const CHAT_BG_PRESETS: &[(&str, &str)] = &[
+    ("white", "纯白"),
+    ("yellow", "淡黄"),
+    ("green", "淡绿"),
+    ("blue", "淡蓝"),
+    ("gray", "淡灰"),
+];
+
+/// Crisp pixel-art 8x8 status indicator dot (avoids missing Unicode font glyphs)
+pub fn paint_status_led(ui: &mut Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 12.0), Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let p = ui.painter();
+    let cx = rect.center().x.round() - 3.0;
+    let cy = rect.center().y.round() - 3.0;
+    // 6x6 octagon pixel dot
+    p.rect_filled(Rect::from_min_size(Pos2::new(cx + 1.0, cy), Vec2::new(4.0, 6.0)), CornerRadius::ZERO, color);
+    p.rect_filled(Rect::from_min_size(Pos2::new(cx, cy + 1.0), Vec2::new(6.0, 4.0)), CornerRadius::ZERO, color);
+}
+
+/// Authentic Windows 98 13x13 3D sunken checkbox with crisp pixel checkmark
+pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: impl Into<String>) -> Response {
+    let label_str = label.into();
+    let font = egui::FontId::proportional(12.5);
+    let galley = if label_str.is_empty() {
+        None
+    } else {
+        Some(ui.painter().layout_no_wrap(label_str, font, WIN_BLACK))
+    };
+    let box_sz = 13.0;
+    let total_w = if let Some(ref g) = galley {
+        box_sz + 5.0 + g.size().x
+    } else {
+        box_sz
+    };
+    let total_h = galley.as_ref().map(|g| g.size().y.max(box_sz)).unwrap_or(box_sz);
+    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(total_w, total_h), Sense::click());
+    if resp.clicked() {
+        *checked = !*checked;
+        resp.mark_changed();
+    }
+
+    if ui.is_rect_visible(rect) {
+        let box_rect = px_rect(Rect::from_min_size(
+            Pos2::new(rect.min.x, rect.center().y - box_sz * 0.5),
+            Vec2::splat(box_sz),
+        ));
+        let p = ui.painter();
+        let bg = if resp.is_pointer_button_down_on() { WIN_BG } else { WIN_WHITE };
+        p.rect_filled(box_rect, CornerRadius::ZERO, bg);
+        draw_bevel(ui, box_rect, true);
+
+        if *checked {
+            // Classic 7x7 pixel checkmark inside 13x13 box
+            let ox = box_rect.min.x + 3.0;
+            let oy = box_rect.min.y + 3.0;
+            let px = |x: f32, y: f32| {
+                p.rect_filled(Rect::from_min_size(Pos2::new(ox + x, oy + y), Vec2::splat(1.0)), CornerRadius::ZERO, WIN_BLACK);
+            };
+            // Left stroke going down-right
+            px(0.0, 2.0); px(0.0, 3.0); px(0.0, 4.0);
+            px(1.0, 3.0); px(1.0, 4.0); px(1.0, 5.0);
+            px(2.0, 4.0); px(2.0, 5.0); px(2.0, 6.0);
+            // Right stroke going up-right
+            px(3.0, 3.0); px(3.0, 4.0); px(3.0, 5.0);
+            px(4.0, 2.0); px(4.0, 3.0); px(4.0, 4.0);
+            px(5.0, 1.0); px(5.0, 2.0); px(5.0, 3.0);
+            px(6.0, 0.0); px(6.0, 1.0); px(6.0, 2.0);
+        }
+
+        if let Some(g) = galley {
+            let text_pos = Pos2::new(
+                (box_rect.max.x + 5.0).round(),
+                (rect.center().y - g.size().y * 0.5).round(),
+            );
+            p.galley(text_pos, g, WIN_BLACK);
+        }
+    }
+    resp
+}
+
+/// Authentic Windows 98 ComboBox (2px sunken white box + 16px 3D raised pixel arrow button + 1px bordered popup)
+pub fn combo_box(
+    ui: &mut Ui,
+    id_str: &str,
+    selected_value: &mut String,
+    options: &[(&str, &str)],
+    width: f32,
+) -> bool {
+    let mut changed = false;
+    let id = Id::new(("win98_combo", id_str));
+    let open_id = Id::new(("win98_combo_open", id_str));
+    let mut is_open: bool = ui.ctx().data(|d| d.get_temp(open_id).unwrap_or(false));
+
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 21.0), Sense::click());
+    let r = px_rect(rect);
+
+    if resp.clicked() {
+        is_open = !is_open;
+    }
+
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        p.rect_filled(r, CornerRadius::ZERO, WIN_WHITE);
+        draw_bevel(ui, r, true);
+
+        // Right-side 16x17 3D raised arrow button
+        let btn_rect = Rect::from_min_max(
+            Pos2::new(r.max.x - 18.0, r.min.y + 2.0),
+            Pos2::new(r.max.x - 2.0, r.max.y - 2.0),
+        );
+        let pressed = resp.is_pointer_button_down_on();
+        p.rect_filled(btn_rect, CornerRadius::ZERO, WIN_BG);
+        draw_bevel(ui, btn_rect, pressed);
+
+        // Crisp 7x4 pixel downward triangle
+        let ax = btn_rect.center().x.round() - 3.0 + if pressed { 1.0 } else { 0.0 };
+        let ay = btn_rect.center().y.round() - 1.0 + if pressed { 1.0 } else { 0.0 };
+        p.rect_filled(Rect::from_min_size(Pos2::new(ax, ay), Vec2::new(7.0, 1.0)), CornerRadius::ZERO, WIN_BLACK);
+        p.rect_filled(Rect::from_min_size(Pos2::new(ax + 1.0, ay + 1.0), Vec2::new(5.0, 1.0)), CornerRadius::ZERO, WIN_BLACK);
+        p.rect_filled(Rect::from_min_size(Pos2::new(ax + 2.0, ay + 2.0), Vec2::new(3.0, 1.0)), CornerRadius::ZERO, WIN_BLACK);
+        p.rect_filled(Rect::from_min_size(Pos2::new(ax + 3.0, ay + 3.0), Vec2::new(1.0, 1.0)), CornerRadius::ZERO, WIN_BLACK);
+
+        // Selected label clipped to left area
+        let label = options
+            .iter()
+            .find(|(k, _)| *k == selected_value.as_str())
+            .map(|(_, v)| *v)
+            .unwrap_or(selected_value.as_str());
+        let g = p.layout_no_wrap(label.to_string(), egui::FontId::proportional(12.5), WIN_BLACK);
+        let clip = Rect::from_min_max(Pos2::new(r.min.x + 3.0, r.min.y + 2.0), Pos2::new(btn_rect.min.x - 2.0, r.max.y - 2.0));
+        p.with_clip_rect(clip).galley(
+            Pos2::new((r.min.x + 5.0).round(), (r.center().y - g.size().y * 0.5).round()),
+            g,
+            WIN_BLACK,
+        );
+    }
+
+    if is_open {
+        let popup_pos = Pos2::new(r.min.x, r.max.y);
+        let mut close_popup = false;
+        let area_resp = egui::Area::new(id)
+            .fixed_pos(popup_pos)
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                let frame_resp = Frame::NONE
+                    .fill(WIN_WHITE)
+                    .inner_margin(Margin::same(1))
+                    .show(ui, |ui| {
+                        ui.set_min_width(width - 2.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for &(k, v) in options {
+                            let is_sel = selected_value.as_str() == k;
+                            let (item_rect, item_resp) = ui.allocate_exact_size(Vec2::new(width - 2.0, 20.0), Sense::click());
+                            let ir = px_rect(item_rect);
+                            let active = item_resp.hovered() || is_sel;
+                            let p = ui.painter();
+                            if active {
+                                p.rect_filled(ir, CornerRadius::ZERO, WIN_NAVY);
+                            }
+                            let col = if active { WIN_WHITE } else { WIN_BLACK };
+                            let g = p.layout_no_wrap(v.to_string(), egui::FontId::proportional(12.5), col);
+                            p.galley(
+                                Pos2::new((ir.min.x + 5.0).round(), (ir.center().y - g.size().y * 0.5).round()),
+                                g,
+                                col,
+                            );
+                            if item_resp.clicked() {
+                                if selected_value.as_str() != k {
+                                    *selected_value = k.to_string();
+                                    changed = true;
+                                }
+                                close_popup = true;
+                            }
+                        }
+                    });
+                draw_1px_frame(ui, frame_resp.response.rect, WIN_BLACK, WIN_BLACK);
+            });
+
+        if close_popup || ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+            is_open = false;
+        } else if ui.ctx().input(|i| i.pointer.primary_pressed()) && !resp.clicked() {
+            if let Some(pos) = ui.ctx().input(|i| i.pointer.interact_pos()) {
+                if !r.contains(pos) && !area_resp.response.rect.contains(pos) {
+                    is_open = false;
+                }
+            }
+        }
+    }
+
+    ui.ctx().data_mut(|d| d.insert_temp(open_id, is_open));
+    changed
+}
+
 /// Authentic Windows 98 Modal Dialog with Navy Gradient Titlebar & 98.css 3D Outer Frame
 pub fn dialog_window(
     ctx: &Context,
@@ -591,7 +800,7 @@ pub fn dialog_window(
         .min_size(min_size)
         .frame(Frame::NONE.fill(WIN_BG).inner_margin(Margin::same(3)))
         .show(ctx, |ui| {
-            let full_rect = ui.max_rect().expand(3.0);
+            ui.set_min_size(ui.available_size());
 
             let title_h = 20.0;
             let (tb_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), title_h), Sense::hover());
@@ -624,6 +833,7 @@ pub fn dialog_window(
                     add_body(ui, &mut keep_open);
                 });
 
+            let full_rect = ui.min_rect().union(ui.max_rect()).expand(3.0);
             draw_window_bevel(ui, full_rect);
         });
 
