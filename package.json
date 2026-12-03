@@ -1,0 +1,33 @@
+{
+  "name": "98agent-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "build:core": "tsc -p tsconfig.json",
+    "build:rust": "cargo build --release --manifest-path rust-ui/Cargo.toml",
+    "build": "npm run build:core && npm run build:rust",
+    "check": "tsc -p tsconfig.json --noEmit && cargo check --manifest-path rust-ui/Cargo.toml",
+    "pretest": "npm run build:core",
+    "test": "tsx --test tests/core.test.ts",
+    "test:desktop": "npm run build && tsx --test tests/desktop.test.ts",
+    "test:all": "npm run build && tsx --test tests/*.test.ts",
+    "start": "node dist/stdio.js",
+    "dev": "npm run build:core && cargo run --manifest-path rust-ui/Cargo.toml",
+    "package": "npm run build && node scripts/package-portable.mjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "typebox": "1.3.27"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0"
+  }
+}

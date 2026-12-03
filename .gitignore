@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-release/
+rust-ui/target/
+release/
+data/
+.test-data/
+test/
+*.log
+*.zip
+Snipaste_*.png
+主界面.png
+目标.png
+HANDOFF.md
+PROJECT_PLAN.md

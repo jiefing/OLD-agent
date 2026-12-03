@@ -1,0 +1,11 @@
+[
+  {"sequence":1,"type":"run.state","sessionId":"demo-session","runId":"demo-run","data":{"state":"running"}},
+  {"sequence":2,"type":"tool.started","sessionId":"demo-session","runId":"demo-run","data":{"id":"tool-1","name":"write","arguments":{"path":"hello.txt","content":"你好"}}},
+  {"sequence":3,"type":"approval.requested","sessionId":"demo-session","runId":"demo-run","data":{"id":"approval-1","tool":"write","arguments":{"path":"hello.txt","content":"你好"}}},
+  {"sequence":4,"type":"approval.resolved","sessionId":"demo-session","runId":"demo-run","data":{"id":"approval-1","allowed":true}},
+  {"sequence":5,"type":"tool.completed","sessionId":"demo-session","runId":"demo-run","data":{"id":"tool-1","name":"write","result":{"content":[{"type":"text","text":"文件已写入。"}]},"isError":false}},
+  {"sequence":6,"type":"text.delta","sessionId":"demo-session","runId":"demo-run","data":{"text":"已创建 hello.txt。"}},
+  {"sequence":7,"type":"message.completed","sessionId":"demo-session","runId":"demo-run","data":{"message":{"role":"assistant","text":"已创建 hello.txt。","toolCalls":[],"stopReason":"stop"}}},
+  {"sequence":8,"type":"usage","sessionId":"demo-session","runId":"demo-run","data":{"source":"pi","usage":{"input":200,"output":30,"cacheRead":0,"cacheWrite":0}}},
+  {"sequence":9,"type":"run.state","sessionId":"demo-session","runId":"demo-run","data":{"state":"completed"}}
+]

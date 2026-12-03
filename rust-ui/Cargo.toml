@@ -1,0 +1,24 @@
+[package]
+name = "old-agent"
+version = "0.1.0"
+edition = "2021"
+description = "OLD agent - Pure native Rust Windows 98 style desktop Agent"
+
+[[bin]]
+name = "old-agent"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.31"
+egui = "0.31"
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = "0.4"
+png = "0.18"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
