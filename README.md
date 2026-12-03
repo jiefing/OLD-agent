@@ -2,6 +2,8 @@
 
 [中文](#中文说明) | [English](#english)
 
+![OLD agent Screenshot](docs/screenshot.png)
+
 ---
 
 ## 中文说明
