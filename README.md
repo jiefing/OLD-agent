@@ -12,8 +12,10 @@
 > **语言提示**：当前软件界面仅支持**中文**，英文界面将在后续版本中逐步完善。
 
 ### 灵感与致谢
-- 项目灵感来源于哔哩哔哩视频 **[BV1kbW76SE4S](https://www.bilibili.com/video/BV1kbW76SE4S)**。
-- Windows 98 经典视觉风格参考了 [98.css](https://jdan.github.io/98.css/#intro) 与 [Classic.Avalonia](https://github.com/BAndysc/Classic.Avalonia)。
+- **核心引擎**：本项目以 **[Pi](https://github.com/earendil-works/pi)**（`@earendil-works/pi-coding-agent` / `@earendil-works/pi-ai`）为核心引擎构建，感谢 Pi 项目及其作者提供的强大开源 Agent 框架。
+- **创意灵感**：项目灵感来源于哔哩哔哩视频 **[BV1kbW76SE4S](https://www.bilibili.com/video/BV1kbW76SE4S)**。
+- **视觉参考**：Windows 98 经典视觉风格参考了 [98.css](https://jdan.github.io/98.css/#intro) 与 [Classic.Avalonia](https://github.com/BAndysc/Classic.Avalonia)。
+- **桌面界面与协议**：基于 [egui / eframe](https://github.com/emilk/egui) 与 [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk)。
 
 ### 核心特性
 - **纯原生复古 Win98 界面**：像素对齐 1px 立体斜边、90 年代像素风图标、经典宋体排版、20px 渐变标题栏与 16×14 像素窗口按钮、单行经典菜单栏、原生 Windows 右键菜单。
@@ -56,8 +58,10 @@ Its UI is built with **pure native Rust (`eframe`/`egui`)** — zero Electron, C
 > **Language Notice**: The application UI is currently **Chinese-only**. English UI localization is planned for a future release.
 
 ### Inspiration & Credits
-- Inspired by Bilibili video **[BV1kbW76SE4S](https://www.bilibili.com/video/BV1kbW76SE4S)**.
-- Authentic Windows 98 visual styling inspired by [98.css](https://jdan.github.io/98.css/#intro) and [Classic.Avalonia](https://github.com/BAndysc/Classic.Avalonia).
+- **Core Engine**: Built on **[Pi](https://github.com/earendil-works/pi)** (`@earendil-works/pi-coding-agent` / `@earendil-works/pi-ai`). Many thanks to the Pi project and its authors for the awesome open-source agent framework.
+- **Inspiration**: Inspired by Bilibili video **[BV1kbW76SE4S](https://www.bilibili.com/video/BV1kbW76SE4S)**.
+- **UI References**: Authentic Windows 98 visual styling inspired by [98.css](https://jdan.github.io/98.css/#intro) and [Classic.Avalonia](https://github.com/BAndysc/Classic.Avalonia).
+- **UI & Protocol**: Powered by [egui / eframe](https://github.com/emilk/egui) and [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk).
 
 ### Features
 - **Authentic Native Win98 UI**: Pixel-snapped 1px 3D bevels, 90s pixel-art icon, compact 20px gradient title bar with 16×14 pixel window controls, single-row classic menu bar, and native Windows context menu.
